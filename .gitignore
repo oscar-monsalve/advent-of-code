@@ -1,8 +1,33 @@
+# Local puzzle inputs and examples
 *.txt
 *.input
 *.test
+!CMakeLists.txt
+!requirements*.txt
 
-# Compiled files
+# Extensionless executables named after day sources (01.cpp, day1.zig).
+# Keep directories with the same names available for source files.
+/AoC*/[0-9][0-9]
+/AoC*/day[0-9]
+/AoC*/day[0-9][0-9]
+!/AoC*/[0-9][0-9]/
+!/AoC*/day[0-9]/
+!/AoC*/day[0-9][0-9]/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Zig
+.zig-cache/
+zig-cache/
+zig-out/
+
+# Native build artifacts and debug symbols
 *.o
 *.obj
 *.exe
@@ -12,23 +37,24 @@
 *.so
 *.dll
 *.dylib
-
-# Debug information
 *.dSYM/
 *.pdb
 
-# Build directories and CMake output
+# CMake and build tools
 build/
 cmake-build-*/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
 compile_commands.json
+.cache/clangd/
 
-# Editor and operating-system files
+# Editors
 .idea/
 .vscode/
 *.swp
 *~
+
+# Operating system
 .DS_Store
 Thumbs.db
