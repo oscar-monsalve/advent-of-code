@@ -218,17 +218,27 @@ test "multiplyIds supports products exceeding i32" {
     try expectEqual(162_000_000_000_000, result);
 }
 
-test "selectContainers returns the three most frequent IDs" {
-    const allocator = std.testing.allocator;
-
+/// Creates a frequency map with predefined data for selection tests.
+/// The caller owns the returned map and must call deinit() with
+/// the same allocator. On failure, allocated resources are released.
+fn createTestFrequencies(allocator: std.mem.Allocator) !Frequencies {
     var frequencies: Frequencies = .empty;
-    defer frequencies.deinit(allocator);
+    errdefer frequencies.deinit(allocator);
 
     try frequencies.put(allocator, 10, 3);
     try frequencies.put(allocator, 20, 7);
     try frequencies.put(allocator, 30, 1);
     try frequencies.put(allocator, 40, 5);
     try frequencies.put(allocator, 50, 2);
+
+    return frequencies;
+}
+
+test "selectContainers returns the three most frequent IDs" {
+    const allocator = std.testing.allocator;
+
+    var frequencies: Frequencies = try createTestFrequencies(allocator);
+    defer frequencies.deinit(allocator);
 
     const expected = [3]?Container{
         .{ .id = 20, .frequency = 7 },
@@ -244,14 +254,8 @@ test "selectContainers returns the three most frequent IDs" {
 test "selectContainers returns the three least frequent IDs" {
     const allocator = std.testing.allocator;
 
-    var frequencies: Frequencies = .empty;
+    var frequencies: Frequencies = try createTestFrequencies(allocator);
     defer frequencies.deinit(allocator);
-
-    try frequencies.put(allocator, 10, 3);
-    try frequencies.put(allocator, 20, 7);
-    try frequencies.put(allocator, 30, 1);
-    try frequencies.put(allocator, 40, 5);
-    try frequencies.put(allocator, 50, 2);
 
     const expected = [3]?Container{
         .{ .id = 30, .frequency = 1 },
@@ -264,4 +268,103 @@ test "selectContainers returns the three least frequent IDs" {
     try expectEqualDeep(expected, result);
 }
 
-test "selectContainers single candidate (n = 1)" {}
+test "selectContainers single candidate (n = 1)" {
+    const allocator = std.testing.allocator;
+
+    var frequencies: Frequencies = try createTestFrequencies(allocator);
+    defer frequencies.deinit(allocator);
+
+    const expected_most = [1]?Container{
+        .{ .id = 20, .frequency = 7 },
+    };
+    const expected_least = [1]?Container{
+        .{ .id = 30, .frequency = 1 },
+    };
+
+    const most = selectContainers(1, .most, &frequencies);
+    const least = selectContainers(1, .least, &frequencies);
+
+    try expectEqualDeep(expected_most, most);
+    try expectEqualDeep(expected_least, least);
+}
+
+test "selectContainers more candidates than IDs" {
+    const allocator = std.testing.allocator;
+
+    var frequencies: Frequencies = try createTestFrequencies(allocator);
+    defer frequencies.deinit(allocator);
+
+    const expected = [6]?Container{
+        .{ .id = 20, .frequency = 7 },
+        .{ .id = 40, .frequency = 5 },
+        .{ .id = 10, .frequency = 3 },
+        .{ .id = 50, .frequency = 2 },
+        .{ .id = 30, .frequency = 1 },
+        null,
+    };
+
+    const result = selectContainers(6, .most, &frequencies);
+
+    try expectEqualDeep(expected, result);
+}
+
+test "selectContainers empty map" {
+    const allocator = std.testing.allocator;
+
+    var frequencies: Frequencies = .empty;
+    defer frequencies.deinit(allocator);
+
+    const expected: [3]?Container = @splat(null);
+
+    const result = selectContainers(3, .most, &frequencies);
+
+    try expectEqualDeep(expected, result);
+}
+
+test "selectContainers equal frequencies" {
+    const allocator = std.testing.allocator;
+
+    var frequencies: Frequencies = .empty;
+    defer frequencies.deinit(allocator);
+
+    try frequencies.put(allocator, 10, 3);
+    try frequencies.put(allocator, 20, 7);
+    try frequencies.put(allocator, 30, 3);
+    try frequencies.put(allocator, 40, 3);
+    try frequencies.put(allocator, 50, 2);
+
+    // We request all five distinct IDs, so every slot must be occupied.
+    // Only the actual result needs optional elements.
+    const expected = [5]Container{
+        .{ .id = 20, .frequency = 7 },
+        .{ .id = 30, .frequency = 3 },
+        .{ .id = 40, .frequency = 3 },
+        .{ .id = 10, .frequency = 3 },
+        .{ .id = 50, .frequency = 2 },
+    };
+
+    const result = selectContainers(5, .most, &frequencies);
+
+    // Compare frequencies by position, not IDs. The three IDs with count 3
+    // can appear in any order because hash map iteration order isn't guaranteed.
+    for (result, expected) |actual, wanted| {
+        const container = actual orelse return error.UnexpectedNull;
+        try expectEqual(wanted.frequency, container.frequency);
+    }
+
+    // Frequencies alone would let a duplicate ID hide a missing one. Search
+    // the whole result for each expected (ID, frequency) pair, regardless of rank.
+    for (expected) |wanted| {
+        var matches: usize = 0;
+
+        for (result) |actual| {
+            const container = actual orelse return error.UnexpectedNull;
+            // std.meta.eql compares both fields of the unwrapped Container.
+            if (std.meta.eql(wanted, container)) {
+                matches += 1;
+            }
+        }
+
+        try expectEqual(1, matches);
+    }
+}
